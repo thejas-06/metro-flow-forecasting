@@ -34,10 +34,16 @@ export const elements = {
 };
 
 export let currentModalStation = null;
+let modalRequest = 0;
+
+export function metroClock() {
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' }).formatToParts(new Date());
+  const p = Object.fromEntries(parts.map(part => [part.type, part.value]));
+  return { date: `${p.year}-${p.month}-${p.day}`, hour: Number(p.hour) };
+}
 
 export function today() {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+  return metroClock().date;
 }
 
 export function formatHour(h) {
@@ -53,7 +59,7 @@ export function populateHourSelect(sel) {
     const opt = document.createElement('option');
     opt.value = h;
     opt.textContent = formatHour(h);
-    if (h === new Date().getHours()) opt.selected = true;
+    if (h === metroClock().hour) opt.selected = true;
     sel.appendChild(opt);
   }
 }
@@ -69,27 +75,28 @@ export function switchTab(tabId) {
 export function updateNetworkPulse(allStations) {
   if (!allStations.length) return;
 
-  const currentH = new Date().getHours();
-  const isMorningPeak = currentH >= 8 && currentH <= 10;
+  const currentH = metroClock().hour;
+  const isMorningPeak = currentH >= 7 && currentH <= 10;
   const isEveningPeak = currentH >= 17 && currentH <= 20;
 
-  elements.npStationCount.textContent = `${allStations.length} Active Stations`;
+  elements.npStationCount.textContent = `${allStations.length} Stations in Dataset`;
 
   const sorted = [...allStations].sort((a, b) => b.avg_hourly_traffic - a.avg_hourly_traffic);
   if (sorted.length > 0) {
     elements.npTopHub.textContent = sorted[0].name.split(',')[0].replace('Nadaprabhu Kempegowda Station', 'Majestic').trim();
   }
 
-  if (isMorningPeak || isEveningPeak) {
-    elements.npTitle.textContent = '⚡ System Rush Hour Active';
+  const weekday = new Date(`${today()}T12:00:00Z`).getUTCDay();
+  if (weekday !== 0 && weekday !== 6 && (isMorningPeak || isEveningPeak)) {
+    elements.npTitle.textContent = 'Typical Weekday Peak Window';
     elements.npTitle.style.color = '#d97706';
-    elements.npSubtitle.textContent = `High passenger transit load across primary hubs (${isMorningPeak ? 'Morning' : 'Evening'} commute)`;
+    elements.npSubtitle.textContent = `Historical commute window (${isMorningPeak ? 'Morning' : 'Evening'} commute)`;
     elements.npRushHours.textContent = 'Active Peak Window';
   } else {
-    elements.npTitle.textContent = '🟢 Network Operating Smoothly';
+    elements.npTitle.textContent = 'Historical Network Profile';
     elements.npTitle.style.color = '#0f172a';
-    elements.npSubtitle.textContent = 'System-wide passenger volume is within optimal capacity';
-    elements.npRushHours.textContent = '8:00–10:00 AM · 5:00–8:00 PM';
+    elements.npSubtitle.textContent = 'No live passenger feed; actual conditions may differ.';
+    elements.npRushHours.textContent = '7:00–10:00 AM · 5:00–8:00 PM';
   }
 }
 
@@ -104,7 +111,8 @@ export function renderStationCards(list, sortValue) {
   }
 
   list.forEach((s, idx) => {
-    const el = document.createElement('div');
+    const el = document.createElement('button');
+    el.type = 'button';
     el.className = 'stn-card';
 
     const header = document.createElement('div');
@@ -115,7 +123,7 @@ export function renderStationCards(list, sortValue) {
     nameDiv.textContent = s.name;
 
     const tag = document.createElement('span');
-    if (sortValue === 'traffic-desc' && idx < 3) {
+    if (sortValue === 'traffic-desc' && idx < 3 && !elements.searchInput.value.trim()) {
       tag.className = 'stn-tag peak-badge';
       tag.textContent = `Top ${idx + 1} Hub`;
     } else {
@@ -149,12 +157,15 @@ export function renderStationCards(list, sortValue) {
 }
 
 export function closeModal() {
+  modalRequest++;
   elements.modal.classList.add('hidden');
   destroyModalChart();
   currentModalStation = null;
 }
 
 export async function openStationModal(station) {
+  const requestId = ++modalRequest;
+  destroyModalChart();
   currentModalStation = station;
   elements.mName.textContent = station.name;
   elements.mTier.textContent = station.traffic_tier;
@@ -169,15 +180,16 @@ export async function openStationModal(station) {
 
   try {
     const data = await fetchForecast(station.name, today());
+    if (requestId !== modalRequest) return;
 
     elements.mPeak.textContent = data.peak_time_label;
     elements.mDaily.textContent = `${data.total_daily_predicted.toLocaleString()} pax`;
 
-    const currentHour = new Date().getHours();
+    const currentHour = metroClock().hour;
     const currentForecast = data.hourly_forecast.find(p => p.hour === currentHour) || data.hourly_forecast[0];
 
-    if (currentForecast.is_peak_hour) {
-      elements.mHeadline.textContent = '⚡ Peak Rush Expected';
+    if (!currentForecast.congestion_level.includes('NORMAL')) {
+      elements.mHeadline.textContent = currentForecast.congestion_level;
       elements.mHeadline.className = 'status-head status-warning';
       elements.mSubtext.textContent = `Peak surge around ${data.peak_time_label} with ~${data.peak_passengers.toLocaleString()} passengers/hr.`;
       elements.mEmoji.textContent = '⚠️';
@@ -185,13 +197,14 @@ export async function openStationModal(station) {
     } else {
       elements.mHeadline.textContent = 'Expected Normal Flow';
       elements.mHeadline.className = 'status-head status-good';
-      elements.mSubtext.textContent = `Current hour traffic is moderate. Peak expected at ${data.peak_time_label}.`;
+      elements.mSubtext.textContent = `Model estimates baseline traffic. Peak expected at ${data.peak_time_label}.`;
       elements.mEmoji.textContent = '✅';
       elements.mStatusBox.className = 'modal-status-box box-good';
     }
 
     renderModalChart(data);
   } catch (err) {
+    if (requestId !== modalRequest) return;
     elements.mHeadline.textContent = 'Station Overview';
     elements.mSubtext.textContent = err.message || 'Historical station profile active';
     elements.mEmoji.textContent = '🚇';
@@ -212,28 +225,29 @@ export function renderCheckResult(d) {
   if (lvl.includes('NORMAL') || lvl.includes('CLEAR')) {
     banner.className = 'status-banner level-clear';
     emoji.textContent = '✅';
-    head.textContent = 'Not Crowded';
-    advice.textContent = 'Good time to travel. Expect a smooth journey.';
+    head.textContent = 'Typical Boarding Volume';
+    advice.textContent = 'Estimated boardings are near the historical baseline.';
   } else if (lvl.includes('MODERATE')) {
     banner.className = 'status-banner level-moderate';
     emoji.textContent = '⚠️';
     head.textContent = 'Moderately Busy';
-    advice.textContent = 'Some crowd expected. You may need to stand.';
+    advice.textContent = 'Estimated boardings are above the historical baseline.';
   } else if (lvl.includes('HEAVY')) {
     banner.className = 'status-banner level-heavy';
     emoji.textContent = '🟠';
-    head.textContent = 'Very Crowded';
-    advice.textContent = 'Heavy rush. Consider waiting 20–30 minutes.';
+    head.textContent = 'High Boarding Volume';
+    advice.textContent = 'High estimated boarding volume; check current travel conditions.';
   } else {
     banner.className = 'status-banner level-critical';
     emoji.textContent = '🔴';
-    head.textContent = 'Extremely Crowded';
-    advice.textContent = 'Peak surge. Expect long queues and packed trains.';
+    head.textContent = 'Very High Boarding Volume';
+    advice.textContent = 'Very high estimated boarding volume relative to this station’s baseline.';
   }
 
   document.getElementById('r-pax').textContent = d.predicted_boarding.toLocaleString();
   document.getElementById('r-avg').textContent = `${Math.round(d.station_avg_traffic)} / hr`;
   document.getElementById('r-day').textContent = d.is_weekend ? 'Weekend' : 'Weekday';
+  document.getElementById('r-range-label').textContent = `Estimated Range (${d.confidence_interval.confidence_level})`;
   document.getElementById('r-range').textContent =
     `${Math.round(d.confidence_interval.lower_bound)} – ${Math.round(d.confidence_interval.upper_bound)}`;
 }
@@ -243,14 +257,13 @@ export function renderPlanTable(d) {
   tbody.innerHTML = '';
   d.hourly_forecast.forEach(p => {
     const tr = document.createElement('tr');
-    tr.innerHTML = `
-      <td><strong>${p.time_label}</strong>${p.is_peak_hour ? ' ⚡' : ''}</td>
-      <td class="bold-val">${p.predicted_boarding.toLocaleString()}</td>
-      <td class="muted-val">${p.exit_estimate.toLocaleString()}</td>
-      <td>
-        <span class="crowd-pill ${p.is_peak_hour ? 'pill-warning' : 'pill-normal'}">${p.congestion_level}</span>
-      </td>
-    `;
+    tr.insertCell().textContent = p.time_label + (p.is_peak_hour ? ' ⚡' : '');
+    tr.insertCell().textContent = p.predicted_boarding.toLocaleString();
+    tr.insertCell().textContent = p.exit_estimate.toLocaleString();
+    const badge = document.createElement('span');
+    badge.className = 'crowd-pill ' + (p.congestion_level.includes('NORMAL') ? 'pill-normal' : 'pill-warning');
+    badge.textContent = p.congestion_level;
+    tr.insertCell().appendChild(badge);
     tbody.appendChild(tr);
   });
 }

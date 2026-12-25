@@ -1,0 +1,5 @@
+# Direct dependencies for serving the JSON model with Python 3.11
+fastapi==0.141.1
+uvicorn==0.52.3
+pydantic==2.13.4
+slowapi==0.1.10

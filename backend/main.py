@@ -4,21 +4,17 @@ Production REST API for Namma Metro Passenger Flow Forecasting
 """
 
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, status
+from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
 import os
-import sys
 
-# Ensure backend folder is on the Python path for relative imports
-sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+from backend.api.router import api_router
+from backend.core.security import setup_security
+from backend.profile import DEFAULT_MODEL, StationProfile
+from backend.schemas import HealthResponse
 
-from api.router import api_router
-from core.security import setup_security
-from predictor import MetroPredictor
-from schemas import HealthResponse
-
-APP_VERSION = "2.1.0"
+APP_VERSION = "3.0.0"
 
 
 @asynccontextmanager
@@ -28,9 +24,9 @@ async def lifespan(app: FastAPI):
     Startup failures surface as readable errors instead of crashing at import time.
     """
     try:
-        app.state.predictor = MetroPredictor()
+        app.state.predictor = StationProfile(os.environ.get("METRO_MODEL_PATH", DEFAULT_MODEL))
         print(
-            f"[startup] MetroPredictor loaded. "
+            f"[startup] Station profile loaded. "
             f"{len(app.state.predictor.get_stations())} stations indexed."
         )
     except FileNotFoundError as e:
@@ -39,15 +35,14 @@ async def lifespan(app: FastAPI):
 
     yield
 
-    # Cleanup (nothing needed for XGBoost, but hook is here for future use)
     print("[shutdown] API shutting down.")
 
 
 app = FastAPI(
     title="Namma Metro Passenger Flow API",
     description=(
-        "Production-grade ML forecasting API for Bengaluru Metro (Namma Metro). "
-        "Serves XGBoost passenger flow predictions across 83+ stations."
+        "Historical boarding demand forecasts for Bengaluru Metro (Namma Metro). "
+        "Uses a validated weekly station profile. Archived observations and lag inputs do not change calendar-based forecasts."
     ),
     version=APP_VERSION,
     lifespan=lifespan,

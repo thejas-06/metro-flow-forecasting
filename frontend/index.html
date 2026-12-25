@@ -5,13 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Namma Metro | Know Before You Go</title>
   <meta name="description" content="Check crowd levels at any Namma Metro station in Bengaluru before you travel.">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="/static/css/base.css">
   <link rel="stylesheet" href="/static/css/layout.css">
   <link rel="stylesheet" href="/static/css/components.css">
-  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 </head>
 <body>
 
@@ -23,7 +19,7 @@
         <span class="brand-name">Namma Metro</span>
       </a>
       <nav class="nav-tabs" id="nav-tabs">
-        <button class="nav-tab active" data-tab="check-view">Check Crowd</button>
+        <button class="nav-tab active" data-tab="check-view">Check Demand</button>
         <button class="nav-tab" data-tab="plan-view">Plan My Day</button>
         <button class="nav-tab" data-tab="stations-view">All Stations</button>
       </nav>
@@ -31,16 +27,17 @@
   </header>
 
   <main class="main">
+    <p class="empty-state">Estimates use August–September 2025 station records. Actual demand, train occupancy and service hours can differ.</p>
 
     <!-- ═══════════════════════════════════════════════════════════════ -->
-    <!-- TAB 1: Check Crowd                                            -->
+    <!-- TAB 1: Check Demand                                            -->
     <!-- ═══════════════════════════════════════════════════════════════ -->
     <section id="check-view" class="view active">
       <div class="section-center">
         <!-- Hero -->
         <div class="hero-block">
-          <h1>How crowded is your station?</h1>
-          <p>Pick a station, date and time — we'll predict the crowd level so you can plan your journey.</p>
+          <h1>How busy is your station likely to be?</h1>
+          <p>Choose a station, date and time to estimate how many passengers will enter that hour.</p>
         </div>
 
         <!-- Input Bar -->
@@ -66,6 +63,7 @@
           <button type="submit" class="btn-primary" id="btn-check">Check</button>
         </form>
 
+        <p id="check-error" class="empty-state hidden" role="alert"></p>
         <!-- Result (shown after prediction loads) -->
         <div id="check-result" class="result-card card hidden">
           <!-- Status Banner -->
@@ -92,7 +90,7 @@
               <span class="stat-num dim" id="r-day">Weekday</span>
             </div>
             <div class="stat-box">
-              <span class="stat-label">Confidence Range</span>
+              <span class="stat-label" id="r-range-label">Estimated Range (uncalibrated)</span>
               <span class="stat-num dim" id="r-range">0 – 0</span>
             </div>
           </div>
@@ -126,6 +124,8 @@
           </button>
         </form>
 
+        <p id="plan-error" class="empty-state hidden" role="alert"></p>
+        <div id="plan-results" class="hidden">
         <!-- KPIs -->
         <div class="kpi-row" id="plan-kpis">
           <div class="kpi card">
@@ -149,6 +149,13 @@
           </div>
         </div>
 
+        <div class="chart-block card">
+          <h3>Compare travel times</h3>
+          <label for="travel-start">Earliest departure (Bengaluru time)</label>
+          <select id="travel-start" class="field"></select>
+          <p id="travel-comparison" aria-live="polite"></p>
+          <small>Compare your chosen hour with the following two. Advice is available for start times from 7 AM through 7 PM. Check station operating hours before travelling.</small>
+        </div>
         <!-- Chart -->
         <div class="chart-block card">
           <div class="chart-top">
@@ -159,7 +166,7 @@
             </div>
           </div>
           <div class="chart-wrap">
-            <canvas id="forecastChart"></canvas>
+            <div id="forecastChart" class="hour-plot"></div>
           </div>
         </div>
 
@@ -169,13 +176,14 @@
           <div class="table-scroll">
             <table id="plan-table">
               <thead>
-                <tr><th>Time</th><th>Boarding</th><th>Exiting</th><th>Crowd Level</th></tr>
+                <tr><th>Time</th><th>Boarding</th><th>Estimated Exits</th><th>Boarding Level</th></tr>
               </thead>
               <tbody>
                 <tr><td colspan="4" class="empty-row">Select a station above</td></tr>
               </tbody>
             </table>
           </div>
+        </div>
         </div>
       </div>
     </section>
@@ -193,13 +201,13 @@
               <span class="pulse-core"></span>
             </div>
             <div class="pulse-meta">
-              <div class="pulse-title" id="np-title">Network Operating Normally</div>
-              <div class="pulse-subtitle" id="np-subtitle">Real-time system load is within optimal capacity</div>
+              <div class="pulse-title" id="np-title">Historical Network Profile</div>
+              <div class="pulse-subtitle" id="np-subtitle">Historical estimates only; no live passenger feed.</div>
             </div>
           </div>
           <div class="pulse-stats-grid">
             <div class="p-stat-item">
-              <span class="p-stat-lbl">Active Stations</span>
+              <span class="p-stat-lbl">Stations in Dataset</span>
               <span class="p-stat-num" id="np-station-count">83 Stations</span>
             </div>
             <div class="p-stat-item">
@@ -208,7 +216,7 @@
             </div>
             <div class="p-stat-item">
               <span class="p-stat-lbl">System Rush Hours</span>
-              <span class="p-stat-num" id="np-rush-hours">8:00 – 10:00 AM · 5:00 – 8:00 PM</span>
+              <span class="p-stat-num" id="np-rush-hours">7:00 – 10:00 AM · 5:00 – 8:00 PM</span>
             </div>
           </div>
         </div>
@@ -274,7 +282,7 @@
         <div class="modal-chart-wrap">
           <div class="m-chart-title">24-Hour Passenger Trend</div>
           <div class="m-chart-container">
-            <canvas id="modalForecastChart"></canvas>
+            <div id="modalForecastChart" class="hour-plot"></div>
           </div>
         </div>
       </div>

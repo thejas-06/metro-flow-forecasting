@@ -25,10 +25,7 @@
     "Rolling_3h_Std",
     "Station_AvgTraffic"
   ],
-  "evaluation_metrics": {
-    "r2_score": 0.9955,
-    "rmse": 32.01,
-    "mae": 14.56,
-    "wmape_pct": 4.08
-  }
+  "status": "retired",
+  "reason": "Evaluation withdrawn due to target leakage in rolling features.",
+  "current_artifact": "station_profile.json"
 }

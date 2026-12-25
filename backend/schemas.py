@@ -38,10 +38,11 @@ def _validate_station(v: str) -> str:
 # ---------------------------------------------------------------------------
 
 class ConfidenceInterval(BaseModel):
-    """95% confidence band around the point prediction."""
+    """Prediction range with explicit calibration status."""
     lower_bound: float
     upper_bound: float
-    confidence_level: str = "95%"
+    confidence_level: str = "uncalibrated"
+    method: str = "heuristic 1.96 x historical RMSE"
 
 
 # ---------------------------------------------------------------------------
@@ -63,6 +64,7 @@ class SinglePredictionRequest(BaseModel):
     )
     hour: int = Field(
         ...,
+        strict=True,
         ge=0,
         le=23,
         description="Hour of day (0 = midnight, 23 = 11 PM).",
@@ -70,32 +72,36 @@ class SinglePredictionRequest(BaseModel):
     )
     exit_count: Optional[int] = Field(
         default=None,
+        strict=True,
         ge=0,
         le=50_000,
-        description="Observed exit count for the hour (auto-estimated if omitted).",
+        description="Legacy observation accepted for compatibility. The weekly profile uses station, weekday and hour.",
         examples=[350]
     )
     lag_1h: Optional[float] = Field(
         default=None,
         ge=0,
         le=100_000,
-        description="Boarding count 1 hour prior (auto-estimated if omitted).",
+        description="Legacy observation accepted for compatibility. The weekly profile uses station, weekday and hour.",
         examples=[1200.0]
     )
     lag_2h: Optional[float] = Field(
         default=None,
         ge=0,
         le=100_000,
-        description="Boarding count 2 hours prior (auto-estimated if omitted).",
+        description="Legacy observation accepted for compatibility. The weekly profile uses station, weekday and hour.",
         examples=[950.0]
     )
     lag_24h: Optional[float] = Field(
         default=None,
         ge=0,
         le=100_000,
-        description="Boarding count at same hour yesterday (auto-estimated if omitted).",
+        description="Legacy observation accepted for compatibility. The weekly profile uses station, weekday and hour.",
         examples=[1150.0]
     )
+
+    lag_3h: Optional[float] = Field(default=None, ge=0, le=100_000,
+        description="Legacy observation accepted for compatibility. The weekly profile uses station, weekday and hour.")
 
     @field_validator("station")
     @classmethod
@@ -121,6 +127,7 @@ class SinglePredictionResponse(BaseModel):
     is_weekend: bool
     station_avg_traffic: float
     confidence_interval: ConfidenceInterval
+    prediction_mode: str
 
 
 # ---------------------------------------------------------------------------
@@ -128,7 +135,7 @@ class SinglePredictionResponse(BaseModel):
 # ---------------------------------------------------------------------------
 
 class ForecastRequest(BaseModel):
-    """Request schema: generate a full 24-hour autoregressive forecast curve."""
+    """Request schema: generate a full 24-hour station forecast curve."""
 
     station: str = Field(
         ...,
@@ -141,17 +148,20 @@ class ForecastRequest(BaseModel):
         examples=["2025-09-25"]
     )
     seed_midnight: Optional[float] = Field(
+        default=None,
+        ge=0,
+        le=100_000,
+        description="Optional observed Hour 0 count; replaces the midnight prediction."
+    )
+    seed_11pm_prev: float = Field(
         default=0.0,
         ge=0,
         le=100_000,
-        description="Optional seed for Hour 0 (midnight) boarding count."
+        description="Legacy observation accepted for compatibility. The weekly profile uses station, weekday and hour."
     )
-    seed_11pm_prev: Optional[float] = Field(
-        default=0.0,
-        ge=0,
-        le=100_000,
-        description="Optional seed for 11 PM of the previous day."
-    )
+
+    seed_10pm_prev: float = Field(default=0.0, ge=0, le=100_000)
+    seed_9pm_prev: float = Field(default=0.0, ge=0, le=100_000)
 
     @field_validator("station")
     @classmethod
@@ -175,10 +185,18 @@ class HourlyForecastPoint(BaseModel):
     exit_estimate: int
 
 
+class DepartureComparison(BaseModel):
+    start_hour: int
+    lowest_hour: int
+    estimated_drop: int
+    suggest_change: bool
+
+
 class ForecastResponse(BaseModel):
     """Response: full 24-hour forecast with summary KPIs."""
     station: str
     date: str
+    prediction_mode: str
     day_name: str
     is_weekend: bool
     total_daily_predicted: int
@@ -187,6 +205,7 @@ class ForecastResponse(BaseModel):
     peak_passengers: int
     average_hourly_passengers: int
     hourly_forecast: List[HourlyForecastPoint]
+    departure_comparisons: List[DepartureComparison] = Field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------

@@ -15,12 +15,48 @@ import {
 } from './ui.js';
 
 let allStations = [];
+let currentPlan = null;
+const travelStart = document.getElementById('travel-start');
+const travelComparison = document.getElementById('travel-comparison');
+
+function compareDepartures() {
+  if (!currentPlan) return;
+  const start = Number(travelStart.value);
+  const hours = currentPlan.hourly_forecast.slice(start, start + 3);
+  const comparison = currentPlan.departure_comparisons?.find(option => option.start_hour === start);
+  if (!comparison) {
+    travelComparison.textContent = 'Departure advice is evaluated for start times from 7 AM through 7 PM. Use the hourly table for other times.';
+    return;
+  }
+  const first = hours[0].time_label;
+  const later = currentPlan.hourly_forecast[comparison.lowest_hour].time_label;
+  if (comparison.suggest_change) {
+    travelComparison.textContent = `If your schedule allows, consider ${later} instead of ${first}: about ${comparison.estimated_drop.toLocaleString()} fewer estimated station entries during that hour.`;
+  } else if (comparison.lowest_hour === start) {
+    travelComparison.textContent = `${first} already has the lowest estimated boardings in your three-hour window.`;
+  } else {
+    travelComparison.textContent = `Keep your preferred time. The estimated difference of ${comparison.estimated_drop} boardings is within the historical error margin for this comparison.`;
+  }
+}
+
+let checkRequest = 0;
+let planRequest = 0;
+
+function showError(id, error) {
+  const element = document.getElementById(id);
+  element.textContent = error?.message || '';
+  element.classList.toggle('hidden', !error);
+}
+
 
 document.addEventListener('DOMContentLoaded', async () => {
   // Initialize Defaults
   elements.ckDate.value = today();
   elements.plDate.value = today();
   populateHourSelect(elements.ckHour);
+
+  populateHourSelect(travelStart);
+  travelStart.addEventListener('change', compareDepartures);
 
   // Setup Tabs
   elements.navTabs.forEach(tab => {
@@ -59,7 +95,8 @@ document.addEventListener('DOMContentLoaded', async () => {
 
 async function loadStations() {
   const btn = document.getElementById('btn-check');
-  if (btn) btn.textContent = 'Loading…';
+  if (btn) { btn.textContent = 'Loading…'; btn.disabled = true; }
+  document.getElementById('btn-plan').disabled = true;
 
   const populateSelectors = (stations) => {
     [elements.ckStation, elements.plStation].forEach(sel => {
@@ -67,6 +104,9 @@ async function loadStations() {
       stations.forEach(s => sel.add(new Option(s.name, s.name)));
     });
 
+    if (btn) btn.disabled = false;
+    document.getElementById('btn-plan').disabled = false;
+    showError('check-error', null);
     const maj = stations.find(s => s.name.includes('Majestic'));
     if (maj) {
       elements.ckStation.value = maj.name;
@@ -95,9 +135,10 @@ async function loadStations() {
         elements.checkForm.dispatchEvent(new Event('submit'));
       } catch (e) {
         console.error("Backend unreachable.", e);
+        showError('check-error', new Error('Unable to load stations. Refresh the page to retry.'));
         if (btn) {
-          btn.disabled = false;
-          btn.textContent = 'Check';
+          btn.disabled = true;
+          btn.textContent = 'Unavailable';
         }
         if (elements.stationGrid) {
           elements.stationGrid.innerHTML = `
@@ -134,6 +175,9 @@ async function handleCheckSubmit(e) {
   const btn = document.getElementById('btn-check');
   btn.disabled = true;
   btn.textContent = 'Checking…';
+  const requestId = ++checkRequest;
+  showError('check-error', null);
+  document.getElementById('check-result').classList.add('hidden');
 
   try {
     const data = await fetchSinglePrediction(
@@ -141,12 +185,12 @@ async function handleCheckSubmit(e) {
       elements.ckDate.value,
       elements.ckHour.value
     );
+    if (requestId !== checkRequest) return;
     renderCheckResult(data);
   } catch (err) {
-    console.error("Prediction error:", err);
+    if (requestId === checkRequest) showError('check-error', err);
   } finally {
-    btn.disabled = false;
-    btn.textContent = 'Check';
+    if (requestId === checkRequest) { btn.disabled = false; btn.textContent = 'Check'; }
   }
 }
 
@@ -154,19 +198,25 @@ async function handlePlanSubmit(e) {
   e.preventDefault();
   const btn = document.getElementById('btn-plan');
   const lbl = btn.querySelector('.btn-label') || btn;
-  const originalText = lbl.textContent;
+  const originalText = 'Show Full Day';
   lbl.textContent = 'Forecasting…';
+  const requestId = ++planRequest;
+  showError('plan-error', null);
+  document.getElementById('plan-results').classList.add('hidden');
   btn.disabled = true;
 
   try {
     const data = await fetchForecast(elements.plStation.value, elements.plDate.value);
+    if (requestId !== planRequest) return;
+    document.getElementById('plan-results').classList.remove('hidden');
+    currentPlan = data;
+    compareDepartures();
     renderPlanKPIs(data, allStations);
-    renderMainChart(data);
     renderPlanTable(data);
+    renderMainChart(data);
   } catch (err) {
-    console.error("Forecast error:", err);
+    if (requestId === planRequest) showError('plan-error', err);
   } finally {
-    lbl.textContent = originalText;
-    btn.disabled = false;
+    if (requestId === planRequest) { lbl.textContent = originalText; btn.disabled = false; }
   }
 }

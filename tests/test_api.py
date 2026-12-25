@@ -4,17 +4,11 @@ Validates: health check, stations, single prediction, 24h forecast, edge cases.
 """
 
 import pytest
-import os
-import sys
-from datetime import date
-
-# Ensure the backend directory is resolvable by the test runner
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "backend")))
-
 from fastapi.testclient import TestClient
-from main import app
+from backend.main import app
 
-TODAY = date.today().isoformat()
+# Fixed weekday: this assertion must also pass when tests run on a weekend.
+TODAY = "2025-09-25"
 
 
 @pytest.fixture(scope="session")
@@ -171,6 +165,31 @@ def test_24h_forecast_invalid_station_returns_400(client):
     response = client.post("/api/predict/forecast", json=payload)
     assert response.status_code == 400
     assert "Unknown station" in response.json()["detail"]
+
+
+def test_null_forecast_seed_is_validation_error(client):
+    response = client.post('/api/predict/forecast', json={
+        'station': 'Indiranagar', 'date': TODAY, 'seed_11pm_prev': None})
+    assert response.status_code == 422
+
+
+def test_internal_errors_are_not_exposed(client, monkeypatch):
+    def broken(**kwargs):
+        raise ValueError('private model path and internal details')
+    monkeypatch.setattr(app.state.predictor, 'predict_single', broken)
+    response = client.post('/api/predict/single', json={
+        'station': 'Indiranagar', 'date': TODAY, 'hour': 9})
+    assert response.status_code == 500
+    assert 'private' not in response.text
+
+
+def test_frontend_and_security_headers(client):
+    response = client.get('/')
+    assert response.status_code == 200
+    assert 'check-error' in response.text
+    assert 'Actual demand' in response.text
+    assert response.headers['x-content-type-options'] == 'nosniff'
+    assert client.get('/static/js/main.js').status_code == 200
 
 
 

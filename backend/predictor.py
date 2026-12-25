@@ -9,6 +9,10 @@ import numpy as np
 import pandas as pd
 from typing import List, Dict, Tuple, Optional
 from datetime import datetime
+from pathlib import Path
+from backend.calendar_model import calendar_features
+
+ROOT = Path(__file__).resolve().parents[1]
 
 # Tuned Model RMSE from Notebook 04 benchmark
 MODEL_RMSE = 82.40
@@ -27,9 +31,11 @@ DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday',
 class MetroPredictor:
     """Predictor service for Namma Metro passenger flow."""
 
-    def __init__(self, model_path: str = "models/xgboost_tuned_model.pkl", data_path: str = "data/metro_processed.csv"):
-        self.model_path = model_path
-        self.data_path = data_path
+    def __init__(self, model_path: str = None, data_path: str = None):
+        self.model_path = Path(model_path or os.environ.get("METRO_MODEL_PATH", ROOT / "models/xgboost_tuned_model.pkl"))
+        self.data_path = Path(data_path or ROOT / "data/metro_processed.csv")
+        self.metadata = {}
+        self.mode = "legacy_heuristic"
         self.model = None
         self.station_avg_map: Dict[str, float] = {}
         self.stations_list: List[Dict] = []
@@ -40,16 +46,29 @@ class MetroPredictor:
         if not os.path.exists(self.model_path):
             raise FileNotFoundError(f"Trained model not found at {self.model_path}. Please run Notebook 04.")
 
-        self.model = joblib.load(self.model_path)
-
-        # Precompute station averages from processed data
-        if os.path.exists(self.data_path):
-            df = pd.read_csv(self.data_path, usecols=['Station', 'Boarding_Count'])
-            avg_series = df.groupby('Station')['Boarding_Count'].mean().round(2)
-            self.station_avg_map = avg_series.to_dict()
+        loaded = joblib.load(self.model_path)
+        if isinstance(loaded, dict) and loaded.get('kind') == 'calendar_v1':
+            self.model = loaded['model']
+            self.mode = 'calendar_v1'
+            self.metadata = loaded['metadata']
+            self.station_avg_map = loaded['station_averages']
         else:
-            # Fallback default stations if data file not present
-            self.station_avg_map = {"Kempegowda Station Majestic": 2450.0, "Indiranagar": 1200.0, "MG Road": 1350.0}
+            self.model = loaded
+            if list(self.model.feature_names_in_) != MODEL_FEATURES:
+                raise ValueError('Model feature schema does not match serving features.')
+            # Avoid excessive thread startup overhead for single-row inference.
+            self.model.set_params(n_jobs=2)
+
+        if self.mode == 'legacy_heuristic':
+            if not self.data_path.exists():
+                raise FileNotFoundError(f"Station data not found at {self.data_path}")
+            # Use the exact baseline column used in Notebook 04, not a new mean
+            # over the truncated processed rows. Its historical leakage is
+            # documented; the separate calendar candidate uses train-only means.
+            df = pd.read_csv(self.data_path, usecols=['Station', 'Station_AvgTraffic'])
+            self.station_avg_map = df.groupby('Station')['Station_AvgTraffic'].first().to_dict()
+        if not self.station_avg_map or not all(np.isfinite(v) and v >= 0 for v in self.station_avg_map.values()):
+            raise ValueError('Station baselines must be present, finite and nonnegative.')
 
         # Build stations metadata list
         for station_name, avg_traffic in sorted(self.station_avg_map.items()):
@@ -66,8 +85,18 @@ class MetroPredictor:
                 "name": station_name,
                 "avg_hourly_traffic": float(avg_traffic),
                 "traffic_tier": tier,
-                "estimated_daily_traffic": int(avg_traffic * 18)  # ~18 operational hours
+                "estimated_daily_traffic": int(avg_traffic * 24)  # Baseline includes all 24 hours
             })
+
+    def _predict_point(self, legacy_frame, station, date_str, hour):
+        if self.mode == 'calendar_v1':
+            frame = calendar_features(pd.DataFrame([{'Station': station, 'Date': date_str, 'Hour': hour}]))
+        else:
+            frame = legacy_frame
+        value = float(self.model.predict(frame)[0])
+        if not np.isfinite(value):
+            raise RuntimeError('Model returned a non-finite prediction.')
+        return value
 
     def get_stations(self) -> List[Dict]:
         """Returns all available stations with metadata."""
@@ -123,7 +152,7 @@ class MetroPredictor:
         day_cos = np.cos(2 * np.pi * day_of_week / 7)
 
         is_weekend = 1 if day_of_week in [5, 6] else 0
-        is_morning_peak = 1 if (8 <= hour <= 10 and not is_weekend) else 0
+        is_morning_peak = 1 if (7 <= hour <= 10 and not is_weekend) else 0
         is_evening_peak = 1 if (17 <= hour <= 20 and not is_weekend) else 0
         is_peak_hour = 1 if (is_morning_peak or is_evening_peak) else 0
 
@@ -157,7 +186,8 @@ class MetroPredictor:
         exit_count: Optional[int] = None,
         lag_1h: Optional[float] = None,
         lag_2h: Optional[float] = None,
-        lag_24h: Optional[float] = None
+        lag_24h: Optional[float] = None,
+        lag_3h: Optional[float] = None
     ) -> Dict:
         """Performs a single-hour passenger boarding prediction."""
         # Validate station exists in dataset
@@ -180,8 +210,9 @@ class MetroPredictor:
         l24 = lag_24h if lag_24h is not None else (station_avg if 6 <= hour <= 22 else 0.0)
         ex = exit_count if exit_count is not None else int(l1 * 0.9)
 
-        r3 = (l1 + l2 + l24) / 3.0
-        r3_std = float(np.std([l1, l2, l24]))
+        l3 = lag_3h if lag_3h is not None else (station_avg * 0.6 if 6 <= hour <= 22 else 0.0)
+        r3 = float(np.mean([l1, l2, l3]))
+        r3_std = float(np.std([l1, l2, l3], ddof=1))
 
         features = self.build_feature_dict(
             hour=hour,
@@ -199,18 +230,19 @@ class MetroPredictor:
 
         # Predict using DataFrame with exact column ordering
         df_in = pd.DataFrame([features])[MODEL_FEATURES]
-        raw_pred = float(self.model.predict(df_in)[0])
+        raw_pred = self._predict_point(df_in, station, date_str, hour)
         pred_clean = max(0, int(round(raw_pred)))
 
         # Late night closure threshold (metro closed 1 AM - 4 AM)
-        if hour in [1, 2, 3]:
+        if self.mode == "legacy_heuristic" and hour in [1, 2, 3]:
             pred_clean = min(pred_clean, 25)
 
         congestion_level, congestion_color = self.determine_congestion(pred_clean, station_avg)
 
-        # 95% Confidence bounds (+/- 1.96 * RMSE)
-        lower_bound = max(0.0, round(pred_clean - 1.96 * MODEL_RMSE, 1))
-        upper_bound = round(pred_clean + 1.96 * MODEL_RMSE, 1)
+        # Legacy range is heuristic; candidate range uses held-out residuals.
+        radius = self.metadata.get("interval_radius", 1.96 * MODEL_RMSE)
+        lower_bound = max(0.0, round(pred_clean - radius, 1))
+        upper_bound = round(pred_clean + radius, 1)
 
         return {
             "station": station,
@@ -223,10 +255,12 @@ class MetroPredictor:
             "is_peak_hour": bool(features['Is_Peak_Hour']),
             "is_weekend": bool(features['Is_Weekend']),
             "station_avg_traffic": station_avg,
+            "prediction_mode": self.mode,
             "confidence_interval": {
                 "lower_bound": lower_bound,
                 "upper_bound": upper_bound,
-                "confidence_level": "95%"
+                "confidence_level": "95% nominal (coverage not guaranteed)" if self.mode == "calendar_v1" else "uncalibrated",
+                "method": "held-out absolute residual quantile" if self.mode == "calendar_v1" else "heuristic 1.96 x historical RMSE"
             }
             # Note: internal feature vector intentionally omitted from public response
         }
@@ -235,8 +269,10 @@ class MetroPredictor:
         self,
         station: str,
         date_str: str,
-        seed_midnight: float = 0.0,
-        seed_11pm_prev: float = 0.0
+        seed_midnight: Optional[float] = None,
+        seed_11pm_prev: float = 0.0,
+        seed_10pm_prev: float = 0.0,
+        seed_9pm_prev: float = 0.0
     ) -> Dict:
         """
         Executes a 24-hour autoregressive forecasting chain.
@@ -258,8 +294,8 @@ class MetroPredictor:
         station_avg = self.get_station_avg(station)
         is_weekend = (dow in [5, 6])
 
-        # Buffer: index 0 is 11 PM prev day, index 1 is midnight (Hour 0)
-        buffer = [seed_11pm_prev, seed_midnight]
+        # Past observations at 21:00, 22:00 and 23:00 before target date.
+        buffer = [seed_9pm_prev, seed_10pm_prev, seed_11pm_prev]
         hourly_results = []
         total_passengers = 0
         peak_hour = 0
@@ -277,8 +313,8 @@ class MetroPredictor:
 
             # Estimated exit count (exits lag boardings slightly)
             exit_est = int(l1 * 0.85 if h >= 6 else 0)
-            r3 = (l1 + l2 + l24) / 3.0
-            r3_std = float(np.std([l1, l2, l24]))
+            r3 = float(np.mean(buffer[-3:]))
+            r3_std = float(np.std(buffer[-3:], ddof=1))
 
             feats = self.build_feature_dict(
                 hour=h,
@@ -295,11 +331,13 @@ class MetroPredictor:
             )
 
             df_in = pd.DataFrame([feats])[MODEL_FEATURES]
-            pred = max(0, int(round(self.model.predict(df_in)[0])))
+            pred = max(0, int(round(self._predict_point(df_in, station, date_str, h))))
+            if h == 0 and seed_midnight is not None:
+                pred = int(round(seed_midnight))
 
             # Operational night hours adjustment
-            if h in [1, 2, 3]:
-                pred = min(pred, 20)
+            if self.mode == "legacy_heuristic" and h in [1, 2, 3]:
+                pred = min(pred, 25)
 
             buffer.append(float(pred))
             total_passengers += pred
@@ -324,6 +362,7 @@ class MetroPredictor:
             "station": station,
             "date": date_str,
             "day_name": DAY_NAMES[dow],
+            "prediction_mode": self.mode,
             "is_weekend": is_weekend,
             "total_daily_predicted": total_passengers,
             "peak_hour": peak_hour,
@@ -332,7 +371,3 @@ class MetroPredictor:
             "average_hourly_passengers": int(total_passengers / 24),
             "hourly_forecast": hourly_results
         }
-
-
-# Singleton instance for fast API serving
-predictor_instance = MetroPredictor()

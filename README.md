@@ -1,135 +1,88 @@
-# 🚇 Namma Metro Passenger Flow Forecasting System
-### Production-Grade Machine Learning & REST API Architecture
+# Namma Metro passenger demand
 
-[![GitHub Repository](https://img.shields.io/badge/GitHub-metro--flow--forecasting-181717?style=flat&logo=github)](https://github.com/thejas-06/metro-flow-forecasting)
-[![FastAPI](https://img.shields.io/badge/FastAPI-0.110+-009688.svg?style=flat&logo=FastAPI&logoColor=white)](https://fastapi.tiangolo.com)
-[![XGBoost](https://img.shields.io/badge/XGBoost-2.0+-eb5424.svg?style=flat)](https://xgboost.ai)
-[![Scikit-Learn](https://img.shields.io/badge/scikit--learn-1.4+-F7931E.svg?style=flat&logo=scikit-learn&logoColor=white)](https://scikit-learn.org)
-[![Pydantic](https://img.shields.io/badge/Pydantic-v2-e92063.svg?style=flat&logo=pydantic&logoColor=white)](https://docs.pydantic.dev)
-[![Python](https://img.shields.io/badge/Python-3.11+-3776AB.svg?style=flat&logo=python&logoColor=white)](https://www.python.org)
-[![Pytest](https://img.shields.io/badge/Tests-11%20Passed-22c55e.svg?style=flat&logo=pytest&logoColor=white)](https://docs.pytest.org)
+Compare hourly boarding estimates at 83 Bengaluru stations. Riders can compare departure times within a three-hour window. A class or planning team can inspect hourly volumes, peak periods and uncertainty using the same forecast data.
 
-An end-to-end Machine Learning Engineering system that forecasts hourly commuter passenger flow across all **83 Namma Metro stations** in Bengaluru, Karnataka. Built with a decoupled microservice architecture serving an optimized **XGBoost Regressor** via a high-performance **FastAPI REST backend** to a custom **Vanilla JavaScript dashboard**.
+## Run locally
 
----
+From the project root in Windows PowerShell, using Python 3.11:
 
-## ⚡ System Highlights & Engineering Innovations
-
-* **High-Precision Time-Series Forecasting:** Achieves an **$R^2$ Score of 0.9955 (99.55% variance explained)** with a system-wide weighted MAPE of just **4.08%**.
-* **Zero Training-Serving Skew:** Encapsulates the entire feature engineering lifecycle (cyclical trigonometric time transforms, station volume baselines, multi-scale lags) into custom Scikit-Learn `BaseEstimator` and `TransformerMixin` classes.
-* **Autoregressive Multi-Step Horizon:** Generates full 24-hour continuous timeline curves via recursive closed-loop lag feedback without requiring live hardware tap-gate dependencies.
-* **Production REST API:** Asynchronous FastAPI backend with modern `@asynccontextmanager` lifespan model caching, strict Pydantic v2 validation contracts, SlowAPI rate limiting, and security headers.
-* **Zero-Framework Responsive UI:** Lightweight Vanilla HTML5 / CSS3 / ES6 dashboard delivering sub-10ms render times and interactive Chart.js visualizations.
-
----
-
-## 📂 Monorepo Architecture & Sub-Documentation
-
-This repository is structured as a modular enterprise monorepo. Each component contains dedicated documentation:
-
-```text
-metro-flow-forecasting/
-├── 🔬 notebooks/           # Research, EDA, Modeling & MLOps Pipelines (01–06)
-│   ├── 01_Data_Loading_and_Understanding.ipynb
-│   ├── 02_EDA.ipynb
-│   ├── 03_Preprocessing_and_Feature_Engineering.ipynb
-│   ├── 04_Model_Building.ipynb
-│   ├── 05_Deep_Learning_LSTM.ipynb
-│   ├── 06_Production_Pipeline_Building.ipynb
-│   └── README.md          # 📖 Detailed ML Research & Pipeline Documentation
-│
-├── ⚡ backend/             # Production FastAPI Model Serving Layer
-│   ├── api/               # Modular APIRouter endpoints (/predict, /stations)
-│   ├── core/              # SecurityHeadersMiddleware, CORS & SlowAPI rate limiting
-│   ├── main.py            # Application lifespan entrypoint
-│   ├── predictor.py       # Inference engine & autoregressive forecast chain
-│   ├── schemas.py         # Strict Pydantic v2 validation contracts
-│   └── README.md          # 📖 Detailed API Architecture & Endpoint Reference
-│
-├── 🎨 frontend/            # Responsive Single-Page Web Dashboard
-│   ├── index.html         # Semantic accessible SPA structure
-│   ├── css/               # Modular CSS3 design system (base, layout, components)
-│   ├── js/                # Modular ES6 client (main, api, ui, charts)
-│   └── README.md          # 📖 Detailed UI/UX & Design System Documentation
-│
-├── 🧪 tests/               # Automated Test Suite (11/11 Passed)
-│   └── test_api.py        # Edge-case validation, health & inference integration tests
-│
-├── 💾 data/                # Raw RTI records & processed feature tables
-├── 📦 models/              # Serialized pipeline artifacts (.joblib, .pkl & metadata)
-├── requirements.txt       # Production dependencies
-└── .gitignore             # Environment & cache isolation rules
-```
-
-* 🔬 **[Read the Machine Learning Research Documentation (notebooks/README.md)](notebooks/README.md)**
-* ⚡ **[Read the FastAPI Backend Architecture Documentation (backend/README.md)](backend/README.md)**
-* 🎨 **[Read the Frontend Dashboard Documentation (frontend/README.md)](frontend/README.md)**
-
----
-
-## 📊 Model Performance & Benchmarking
-
-| Model Architecture | Category | RMSE | MAE | $R^2$ Score | System WMAPE | Decision |
-| :--- | :--- | :---: | :---: | :---: | :---: | :--- |
-| **Ridge Regression** | Regularized Linear | `142.42` | `74.11` | `0.9107` | `19.32%` | Baseline |
-| **Dense MLP** | Feed-Forward Neural Net | `130.54` | `81.46` | `0.9258` | `21.40%` | Baseline sequence |
-| **Stacked Bi-LSTM** | Recurrent Neural Net | `113.46` | `60.57` | `0.9440` | `14.94%` | Sequence baseline |
-| **Random Forest** | Bagging Ensemble | `83.70` | `41.81` | `0.9692` | `9.23%` | Non-linear baseline |
-| **Tuned XGBoost** | Gradient Boosted Trees | `82.40` | `43.85` | `0.9701` | `8.77%` | Selected Model |
-| **End-to-End Pipeline** | Unified Scikit-Learn + XGBoost | **`32.01`** | **`14.56`** | **`0.9955`** | **`4.08%`** | **🏆 Production Artifact** |
-
----
-
-## 🚀 Quickstart: Running Locally
-
-### 1. Clone the Repository
-```bash
-git clone https://github.com/thejas-06/metro-flow-forecasting.git
-cd metro-flow-forecasting
-```
-
-### 2. Set Up Virtual Environment
-```bash
-# Windows PowerShell
+```powershell
 python -m venv .venv
-.venv\Scripts\Activate.ps1
-
-# Linux / macOS
-python3 -m venv .venv
-source .venv/bin/activate
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
 ```
 
-### 3. Install Dependencies
-```bash
-pip install -r requirements.txt
+Open [the dashboard](http://localhost:8000), [API documentation](http://localhost:8000/docs) or [readiness endpoint](http://localhost:8000/health). Startup reads the packaged JSON profile. The dashboard loads its scripts, styling and charts locally.
+
+## Accuracy in the available data
+
+**Correction to the earlier README.** We withdrew the previously reported R² of 0.9955 because the old pipeline included the target hour’s actual boarding count in its rolling features. The results below come from replaying the weekly model used by the dashboard. [Details of the original evaluation error](PROJECT_AUDIT.md)
+
+Five calendar-based rules and three truncated-SVD matrix factorization models were compared on three expanding-date validation folds. The mean for each station, day of week and hour had the lowest pooled squared error. This rule also gives a usable forecast before any same-day passenger counts arrive.
+
+| Historical replay, September 21–30, 2025 | Result |
+|---|---:|
+| Station-hours | 19,920 |
+| Mean absolute error | 47.95 boardings per hour |
+| RMSE | 102.44 boardings per hour |
+| WMAPE | 13.42% |
+| Peak-hour mean absolute error | 92.29 boardings per hour |
+| Daily total WMAPE across 830 station-days | 7.64% |
+| Observations inside the nominal 95% hourly range | 95.80% |
+
+The fit used 52,440 observed boarding counts through September 10. September 11–20 provided interval calibration. All 24 hours of a station-day can be forecast in advance. Validation and replay keep entire dates together. The September replay period had already been examined in the earlier project audit. Independent validation requires newer observations.
+
+The records span August–September 2025 and include a 13-day gap. The model predicts typical entries. It has no measurements of queues, carriage capacity, delays or special events. Use an operator timetable for current service hours. Interval coverage and forecast error can vary by station and season.
+
+## Reproduce the results
+
+### XGBoost comparison
+
+We evaluated XGBoost for passenger demand forecasting and deployed the station-specific weekly mean. For a Thursday at 9 AM, this predictor uses previous Thursday 9 AM observations at the requested station. The comparison uses the same three chronological validation folds and the same 19,920 September replay rows. Two additional XGBoost regressors learned corrections to the weekly mean from earlier station profiles. Historical features for their training examples use only dates before the corresponding block.
+
+| Method | Pooled validation RMSE | September replay MAE (boardings/hour) |
+|---|---:|---:|
+| Weekly mean | 83.92 | 47.95 |
+| Calendar XGBoost | 177.67 | 91.92 |
+| Weekly mean plus XGBoost correction (depth 2) | 93.90 | 49.66 |
+| Weekly mean plus XGBoost correction (depth 4) | 96.71 | 50.14 |
+
+Run `python -m scripts.compare_xgboost` to reproduce the comparison. The original XGBoost experiment also used contemporaneous exits and observed recent boardings. That experiment measures a different input scenario from a rider planning ahead.
+
+### Training and tests
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.train_profile
+.\.venv\Scripts\python.exe -m pytest -q
+node --test tests/frontend.test.mjs
 ```
 
-### 4. Run Automated Test Suite
-```bash
-pytest tests/test_api.py -v
+Training validates raw station-hour records, selects the rule by validation RMSE, calibrates error ranges, and writes the complete artifact by atomic replacement. Restart the service after rebuilding. The artifact includes station profiles, four calibration radii, fold scores and replay metrics. Files from earlier pickle-based experiments are retained for research. The API loads JSON only.
+
+[Notebook walkthrough](notebooks/README.md) · [Backend](backend/README.md) · [Dashboard](frontend/README.md) · [Earlier project audit](PROJECT_AUDIT.md)
+
+## Running a service
+
+Install only `requirements-runtime.txt` when serving the packaged model. Bind Uvicorn to loopback behind a TLS reverse proxy, configure trusted proxy addresses for the deployment, and monitor `/health`, error rates and request latency. The default in-memory rate limits apply per process. Size the service with load tests and configure a shared limiter or gateway before using multiple workers. The repository has been tested locally. Public hosting, load capacity and the accuracy of forecasts for current service conditions require deployment-specific validation.
+
+## Which model and why?
+
+Truncated singular value decomposition (SVD) learns common demand patterns from a station-by-hour-of-week matrix. We normalized each station by its mean volume, fitted ranks 4, 8 and 16 using only earlier dates, then restored the original scale. Their pooled validation RMSEs were 127.41, 97.71 and 86.89 respectively. The station-specific weekly mean scored 83.92. This compares eight candidates in the training script, alongside the separate XGBoost experiments. These results apply to the available 48 dates.
+
+## Does waiting for a later hour help?
+
+For start times 07:00–19:00, the app compares the earliest departure and the next two hours. It suggests a delay only when the estimated drop exceeds 80 entries, the 90th percentile of overestimation errors on candidate delays in the calibration period. Other windows remain available in the hourly table. In the September replay, 3,472 of 3,597 suggestions led to an hour with fewer recorded entries, out of 10,790 eligible windows. Windows overlap. This is a retrospective comparison against taking the first hour, not a passenger trial or a guarantee about queues or seats.
+
+## Obtaining and evaluating more data
+
+[OpenCity’s BMRCL collection](https://data.opencity.in/dataset/bmrcl-station-wise-ridership-data) has station-hour workbooks and a station-code mapping. Its listed August and September 2025 dates overlap the local files. The [original RTI request and data notes](https://github.com/Vonter/bmrcl-ridership-hourly/blob/main/DATA.md) illustrate how these fields were obtained. For additional months contact BMRCL through its [official RTI contact listing](https://english.bmrc.co.in/contact/).
+
+Suggested request: “Please provide existing aggregate station-wise hourly passenger entry and exit counts, from 1 October 2025 to 31 October 2026, in CSV or XLSX if available. Please include service date, local hour, station code and name, entry count, exit count, and any available notes identifying missing records, station openings or closures. No passenger identifiers are requested.”
+
+Preserve the original files, units and station codes. Reconcile station renames, duplicates, partial days and the operator’s definition of a service day before preparing a boarding CSV. The scorer accepts semicolon-separated Date;Hour;Station;Ridership with local calendar dates and integer entry counts. Evaluate the frozen model before adding new records to training:
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.evaluate_new_data path/to/new_boardings.csv
 ```
 
-### 5. Launch the Application
-```bash
-uvicorn backend.main:app --host 0.0.0.0 --port 8000 --reload
-```
-
-* 🌐 **Web Dashboard:** [http://localhost:8000](http://localhost:8000)
-* ⚡ **Interactive Swagger API Docs:** [http://localhost:8000/docs](http://localhost:8000/docs)
-* 📖 **ReDoc Documentation:** [http://localhost:8000/redoc](http://localhost:8000/redoc)
-
----
-
-## 🔌 API Endpoints Summary
-
-| Method | Endpoint | Description | Rate Limit |
-| :--- | :--- | :--- | :---: |
-| `GET` | `/health` | Server readiness, version, and model status | Unlimited |
-| `GET` | `/api/stations` | All 83 metro stations with traffic volume tiers | 60 / min |
-| `POST` | `/api/predict/single` | Single-hour flow forecast with 95% confidence intervals | 30 / min |
-| `POST` | `/api/predict/forecast` | Full 24-hour continuous autoregressive timeline curve | 15 / min |
-
----
-
-## 📄 License
-This project is open-source and available under the [MIT License](LICENSE).
+Use complete later months to compare challengers in date order, keeping the newest month untouched until selection is complete. Report hourly errors, peak performance, interval coverage, and both the fraction of windows receiving advice and how often suggested moves were quieter. Validate current timetables before using the application as an operational travel planner.

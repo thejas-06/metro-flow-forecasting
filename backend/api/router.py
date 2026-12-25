@@ -1,5 +1,5 @@
 from fastapi import APIRouter
-from api.routes import stations, predict
+from backend.api.routes import stations, predict
 
 api_router = APIRouter(prefix="/api")
 

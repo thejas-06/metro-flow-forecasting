@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Request
-from core.security import limiter
-from schemas import StationsResponse, StationInfo
+from backend.core.security import limiter
+from backend.schemas import StationsResponse, StationInfo
 
 router = APIRouter(prefix="/stations", tags=["Stations"])
 
